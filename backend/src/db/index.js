@@ -1,16 +1,13 @@
 import { getDatabase, closeDatabase } from './connection.js';
-import { migrateWasteReportsTable } from './migrations.js';
+import { migrateM4Columns, migrateWasteReportsTable } from './migrations.js';
 import { SCHEMA_STATEMENTS, EXPECTED_TABLES } from './schema.js';
 
 export const initializeDatabase = () => {
   const db = getDatabase();
 
-  const tableStatements = SCHEMA_STATEMENTS.filter(
-    (stmt) => !stmt.trimStart().toUpperCase().startsWith('CREATE INDEX')
-  );
-  const indexStatements = SCHEMA_STATEMENTS.filter((stmt) =>
-    stmt.trimStart().toUpperCase().startsWith('CREATE INDEX')
-  );
+  const isIndexStatement = (stmt) => /^CREATE\s+(UNIQUE\s+)?INDEX/i.test(stmt.trimStart());
+  const tableStatements = SCHEMA_STATEMENTS.filter((stmt) => !isIndexStatement(stmt));
+  const indexStatements = SCHEMA_STATEMENTS.filter((stmt) => isIndexStatement(stmt));
 
   const applyTables = db.transaction(() => {
     for (const statement of tableStatements) {
@@ -20,6 +17,7 @@ export const initializeDatabase = () => {
 
   applyTables();
   migrateWasteReportsTable(db);
+  migrateM4Columns(db);
 
   const applyIndexes = db.transaction(() => {
     for (const statement of indexStatements) {

@@ -13,6 +13,37 @@ export const ALLOWED_CATEGORIES = [
   'Other',
 ];
 
+const PUBLIC_HISTORY_LABELS = new Map([
+  ['submitted', 'Report submitted'],
+  ['review_started', 'Review started'],
+  ['verified', 'Report verified'],
+  ['rejected', 'Report rejected'],
+  ['assigned', 'Assigned for collection'],
+  ['reassigned', 'Reassigned for collection'],
+  ['collection_started', 'Collection started'],
+  ['collected', 'Waste collected (awaiting verification)'],
+  ['recollection_requested', 'Additional collection requested'],
+  ['resolved', 'Report resolved'],
+]);
+
+const fetchPublicStatusHistory = (db, reportId) =>
+  db
+    .prepare(
+      `SELECT id, to_status, action, created_at
+       FROM report_status_history
+       WHERE report_id = ?
+       ORDER BY created_at ASC, id ASC`
+    )
+    .all(reportId)
+    .filter((row) => PUBLIC_HISTORY_LABELS.has(row.action))
+    .map((row) => ({
+      id: row.id,
+      status: row.to_status,
+      action: row.action,
+      label: PUBLIC_HISTORY_LABELS.get(row.action),
+      createdAt: row.created_at,
+    }));
+
 const toReportResponse = (row) => ({
   id: row.id,
   citizenId: row.citizen_id,
@@ -24,6 +55,8 @@ const toReportResponse = (row) => ({
   status: row.status,
   verificationStatus: row.verification_status || 'pending',
   rejectionReason: row.rejection_reason || null,
+  collectedAt: row.collected_at || null,
+  resolvedAt: row.resolved_at || null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -125,7 +158,7 @@ export const createReport = (req, res, next) => {
         .prepare(
           `SELECT id, citizen_id, category, description, latitude, longitude,
                   image_path, status, verification_status, rejection_reason,
-                  created_at, updated_at
+                  collected_at, resolved_at, created_at, updated_at
            FROM waste_reports
            WHERE id = ?`
         )
@@ -151,7 +184,7 @@ export const getMyReports = (req, res, next) => {
       .prepare(
         `SELECT id, citizen_id, category, description, latitude, longitude,
                 image_path, status, verification_status, rejection_reason,
-                created_at, updated_at
+                collected_at, resolved_at, created_at, updated_at
          FROM waste_reports
          WHERE citizen_id = ?
          ORDER BY created_at DESC, id DESC`
@@ -178,7 +211,7 @@ export const getReportById = (req, res, next) => {
       .prepare(
         `SELECT id, citizen_id, category, description, latitude, longitude,
                 image_path, status, verification_status, rejection_reason,
-                created_at, updated_at
+                collected_at, resolved_at, created_at, updated_at
          FROM waste_reports
          WHERE id = ?`
       )
@@ -196,7 +229,10 @@ export const getReportById = (req, res, next) => {
     }
 
     res.status(200).json({
-      report: toReportResponse(row),
+      report: {
+        ...toReportResponse(row),
+        statusHistory: fetchPublicStatusHistory(db, reportId),
+      },
     });
   } catch (error) {
     next(error);

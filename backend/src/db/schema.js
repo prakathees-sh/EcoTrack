@@ -90,6 +90,14 @@ export const SCHEMA_STATEMENTS = [
     assigned_collector_id INTEGER,
     assigned_by INTEGER,
     assigned_at TEXT,
+    collection_started_at TEXT,
+    proof_image_path TEXT,
+    collection_notes TEXT,
+    collected_at TEXT,
+    resolved_at TEXT,
+    resolved_by INTEGER,
+    resolution_notes TEXT,
+    recollection_reason TEXT,
     status TEXT NOT NULL DEFAULT 'submitted'
       CHECK (status IN (
         'submitted',
@@ -111,7 +119,8 @@ export const SCHEMA_STATEMENTS = [
     FOREIGN KEY (rejected_by) REFERENCES users (id) ON DELETE SET NULL,
     FOREIGN KEY (assigned_collector_id) REFERENCES users (id) ON DELETE SET NULL,
     FOREIGN KEY (assigned_by) REFERENCES users (id) ON DELETE SET NULL,
-    FOREIGN KEY (priority_override_by) REFERENCES users (id) ON DELETE SET NULL
+    FOREIGN KEY (priority_override_by) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (resolved_by) REFERENCES users (id) ON DELETE SET NULL
   );
   `,
   `
@@ -135,12 +144,24 @@ export const SCHEMA_STATEMENTS = [
     collector_id INTEGER NOT NULL,
     assigned_by INTEGER NOT NULL,
     reason TEXT,
+    verification_code TEXT UNIQUE,
+    verified_by_collector_at TEXT,
+    collection_started_at TEXT,
+    proof_image_path TEXT,
+    collection_notes TEXT,
+    collected_at TEXT,
+    resolution_decision TEXT
+      CHECK (resolution_decision IS NULL OR resolution_decision IN ('approved', 'recollection_requested')),
+    resolution_reason TEXT,
+    resolved_by INTEGER,
+    resolved_at TEXT,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     ended_at TEXT,
     FOREIGN KEY (report_id) REFERENCES waste_reports (id) ON DELETE CASCADE,
     FOREIGN KEY (collector_id) REFERENCES users (id) ON DELETE RESTRICT,
-    FOREIGN KEY (assigned_by) REFERENCES users (id) ON DELETE RESTRICT
+    FOREIGN KEY (assigned_by) REFERENCES users (id) ON DELETE RESTRICT,
+    FOREIGN KEY (resolved_by) REFERENCES users (id) ON DELETE SET NULL
   );
   `,
   `
@@ -203,6 +224,7 @@ export const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_report_status_history_report ON report_status_history (report_id);',
   'CREATE INDEX IF NOT EXISTS idx_report_assignments_report ON report_assignments (report_id);',
   'CREATE INDEX IF NOT EXISTS idx_report_assignments_collector_active ON report_assignments (collector_id, is_active);',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_report_assignments_verification_code ON report_assignments (verification_code) WHERE verification_code IS NOT NULL;',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_report ON collection_records (report_id);',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_collector ON collection_records (collector_id);',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_facility ON collection_records (facility_id);',

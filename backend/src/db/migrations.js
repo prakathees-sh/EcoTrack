@@ -1,4 +1,64 @@
+import crypto from 'node:crypto';
 import { calculatePriority } from '../utils/priorityEngine.js';
+
+const addColumnIfMissing = (db, tableName, existingCols, colName, colDef) => {
+  if (!existingCols.has(colName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef};`);
+    existingCols.add(colName);
+  }
+};
+
+export const migrateM4Columns = (db) => {
+  // Extend waste_reports with M4 collection & resolution columns
+  const reportInfo = db.prepare('PRAGMA table_info(waste_reports)').all();
+  if (reportInfo.length > 0) {
+    const reportCols = new Set(reportInfo.map((c) => c.name));
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'collection_started_at', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'proof_image_path', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'collection_notes', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'collected_at', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'resolved_at', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'resolved_by', 'INTEGER');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'resolution_notes', 'TEXT');
+    addColumnIfMissing(db, 'waste_reports', reportCols, 'recollection_reason', 'TEXT');
+  }
+
+  // Extend report_assignments with M4 QR verification, collection proof & resolution columns
+  const assignInfo = db.prepare('PRAGMA table_info(report_assignments)').all();
+  if (assignInfo.length > 0) {
+    const assignCols = new Set(assignInfo.map((c) => c.name));
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'verification_code', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'verified_by_collector_at', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'collection_started_at', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'proof_image_path', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'collection_notes', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'collected_at', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'resolution_decision', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'resolution_reason', 'TEXT');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'resolved_by', 'INTEGER');
+    addColumnIfMissing(db, 'report_assignments', assignCols, 'resolved_at', 'TEXT');
+
+    // Backfill unique verification_code for any existing assignments missing one
+    const missingCodes = db
+      .prepare(
+        `SELECT id, report_id FROM report_assignments WHERE verification_code IS NULL OR verification_code = ''`
+      )
+      .all();
+
+    if (missingCodes.length > 0) {
+      const updateCode = db.prepare(
+        `UPDATE report_assignments SET verification_code = ? WHERE id = ?`
+      );
+      const backfill = db.transaction(() => {
+        for (const row of missingCodes) {
+          const code = `ECO-${row.report_id}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+          updateCode.run(code, row.id);
+        }
+      });
+      backfill();
+    }
+  }
+};
 
 /**
  * Non-destructive migrations for EcoTrack SQLite database.

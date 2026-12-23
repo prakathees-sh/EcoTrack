@@ -7,6 +7,8 @@ import {
   listCollectors,
   overrideReportPriority,
   rejectReport,
+  requestRecollection,
+  resolveReport,
   startReportReview,
   updateReportPriority,
   verifyReport,
@@ -28,5 +30,7 @@ router.post('/reports/:id/reject', rejectReport);
 router.patch('/reports/:id/priority', updateReportPriority);
 router.post('/reports/:id/priority/override', overrideReportPriority);
 router.post('/reports/:id/assign', assignReportCollector);
+router.post('/reports/:id/resolve', resolveReport);
+router.post('/reports/:id/request-recollection', requestRecollection);
 
 export default router;
