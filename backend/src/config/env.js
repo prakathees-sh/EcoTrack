@@ -23,9 +23,14 @@ const parseOrigins = (value) => {
     .filter(Boolean);
 };
 
-const resolveDbPath = (value) => {
+const parsePositiveInt = (value, fallback) => {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const resolveBackendPath = (value, defaultRelative) => {
   if (!value || !value.trim()) {
-    return path.join(backendRoot, 'data', 'ecotrack.db');
+    return path.join(backendRoot, defaultRelative);
   }
   return path.isAbsolute(value) ? value : path.resolve(backendRoot, value);
 };
@@ -36,5 +41,8 @@ export const env = Object.freeze({
   port: parsePort(process.env.PORT, 5000),
   appName: process.env.APP_NAME || 'EcoTrack',
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
-  dbPath: resolveDbPath(process.env.DB_PATH),
+  dbPath: resolveBackendPath(process.env.DB_PATH, path.join('data', 'ecotrack.db')),
+  uploadsDir: resolveBackendPath(process.env.UPLOADS_DIR, 'uploads'),
+  sessionCookieName: process.env.SESSION_COOKIE_NAME || 'ecotrack_session',
+  sessionTtlHours: parsePositiveInt(process.env.SESSION_TTL_HOURS, 24),
 });

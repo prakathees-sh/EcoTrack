@@ -31,6 +31,9 @@ backend/data/*.sqlite-shm
 *.db-wal
 *.db-shm
 
+# Uploaded report images (persisted locally at runtime)
+backend/uploads/
+
 # Logs
 logs/
 *.log

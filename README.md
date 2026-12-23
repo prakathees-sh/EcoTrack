@@ -76,6 +76,7 @@ cd backend
 cp .env.example .env   # if not already created
 npm install
 npm install-scripts approve better-sqlite3 && npm rebuild better-sqlite3  # if npm blocks native install scripts
+npm run seed:staff     # provisions demo Admin and Collector accounts
 npm run dev            # starts on http://localhost:5000
 ```
 
@@ -84,6 +85,14 @@ Verify health:
 ```bash
 curl http://localhost:5000/api/health
 ```
+
+### Demo staff accounts (M1)
+
+Provisioned via `npm run seed:staff` (override defaults using `STAFF_ADMIN_*` / `STAFF_COLLECTOR_*` env vars):
+- **Admin:** `admin@ecotrack.local` / `AdminDemo123!`
+- **Collector:** `collector@ecotrack.local` / `CollectorDemo123!`
+
+Public registration (`POST /api/auth/register`) is restricted to **citizen** accounts only.
 
 ### 2. Frontend
 

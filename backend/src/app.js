@@ -29,6 +29,7 @@ if (!env.isProduction) {
   app.use(requestLogger);
 }
 
+app.use('/uploads', express.static(env.uploadsDir));
 app.use('/api', apiRoutes);
 
 app.use(notFoundHandler);
