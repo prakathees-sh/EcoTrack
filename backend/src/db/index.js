@@ -1,5 +1,9 @@
 import { getDatabase, closeDatabase } from './connection.js';
-import { migrateM4Columns, migrateWasteReportsTable } from './migrations.js';
+import {
+  migrateFacilitiesColumns,
+  migrateM4Columns,
+  migrateWasteReportsTable,
+} from './migrations.js';
 import { SCHEMA_STATEMENTS, EXPECTED_TABLES } from './schema.js';
 
 export const initializeDatabase = () => {
@@ -18,6 +22,7 @@ export const initializeDatabase = () => {
   applyTables();
   migrateWasteReportsTable(db);
   migrateM4Columns(db);
+  migrateFacilitiesColumns(db);
 
   const applyIndexes = db.transaction(() => {
     for (const statement of indexStatements) {

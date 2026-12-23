@@ -29,6 +29,9 @@ export const SCHEMA_STATEMENTS = [
     latitude REAL,
     longitude REAL,
     capacity_kg REAL CHECK (capacity_kg IS NULL OR capacity_kg >= 0),
+    accepted_materials TEXT,
+    opening_hours TEXT,
+    is_demo INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0, 1)),
     status TEXT NOT NULL DEFAULT 'operational'
       CHECK (status IN ('operational', 'maintenance', 'closed')),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

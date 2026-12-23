@@ -14,6 +14,12 @@ import {
   updateReportPriority,
   verifyReport,
 } from '../controllers/adminController.js';
+import {
+  createFacility,
+  deactivateFacility,
+  listAdminFacilities,
+  updateFacility,
+} from '../controllers/facilityController.js';
 import { requireAuth, requireRole } from '../middleware/authMiddleware.js';
 
 const router = Router();
@@ -34,5 +40,11 @@ router.post('/reports/:id/priority/override', overrideReportPriority);
 router.post('/reports/:id/assign', assignReportCollector);
 router.post('/reports/:id/resolve', resolveReport);
 router.post('/reports/:id/request-recollection', requestRecollection);
+
+// Admin Drop-off Sites management
+router.get('/facilities', listAdminFacilities);
+router.post('/facilities', createFacility);
+router.patch('/facilities/:id', updateFacility);
+router.post('/facilities/:id/deactivate', deactivateFacility);
 
 export default router;

@@ -60,6 +60,16 @@ export const migrateM4Columns = (db) => {
   }
 };
 
+export const migrateFacilitiesColumns = (db) => {
+  const tableInfo = db.prepare('PRAGMA table_info(facilities)').all();
+  if (tableInfo.length === 0) return;
+
+  const cols = new Set(tableInfo.map((c) => c.name));
+  addColumnIfMissing(db, 'facilities', cols, 'accepted_materials', 'TEXT');
+  addColumnIfMissing(db, 'facilities', cols, 'opening_hours', 'TEXT');
+  addColumnIfMissing(db, 'facilities', cols, 'is_demo', 'INTEGER NOT NULL DEFAULT 0');
+};
+
 /**
  * Non-destructive migrations for EcoTrack SQLite database.
  * Ensures existing M0/M1/M2 databases gain M2 and M3 waste_reports columns
