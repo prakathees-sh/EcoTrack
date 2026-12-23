@@ -66,6 +66,30 @@ export const SCHEMA_STATEMENTS = [
     estimated_weight_kg REAL CHECK (estimated_weight_kg IS NULL OR estimated_weight_kg >= 0),
     priority TEXT NOT NULL DEFAULT 'normal'
       CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+    priority_score INTEGER NOT NULL DEFAULT 0,
+    priority_level TEXT NOT NULL DEFAULT 'low'
+      CHECK (priority_level IN ('low', 'medium', 'high', 'critical')),
+    priority_factors TEXT,
+    severity_level TEXT NOT NULL DEFAULT 'unassessed'
+      CHECK (severity_level IN ('unassessed', 'low', 'moderate', 'high', 'severe')),
+    near_sensitive_location INTEGER NOT NULL DEFAULT 0
+      CHECK (near_sensitive_location IN (0, 1)),
+    priority_override_score INTEGER,
+    priority_override_level TEXT
+      CHECK (priority_override_level IS NULL OR priority_override_level IN ('low', 'medium', 'high', 'critical')),
+    priority_override_reason TEXT,
+    priority_override_by INTEGER,
+    priority_override_at TEXT,
+    verification_status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+    verified_by INTEGER,
+    verified_at TEXT,
+    rejection_reason TEXT,
+    rejected_by INTEGER,
+    rejected_at TEXT,
+    assigned_collector_id INTEGER,
+    assigned_by INTEGER,
+    assigned_at TEXT,
     status TEXT NOT NULL DEFAULT 'submitted'
       CHECK (status IN (
         'submitted',
@@ -73,6 +97,7 @@ export const SCHEMA_STATEMENTS = [
         'assigned',
         'collected',
         'resolved',
+        'rejected',
         'pending',
         'in_progress',
         'verified',
@@ -81,7 +106,41 @@ export const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     FOREIGN KEY (citizen_id) REFERENCES users (id) ON DELETE RESTRICT,
-    FOREIGN KEY (reporter_id) REFERENCES users (id) ON DELETE RESTRICT
+    FOREIGN KEY (reporter_id) REFERENCES users (id) ON DELETE RESTRICT,
+    FOREIGN KEY (verified_by) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (rejected_by) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (assigned_collector_id) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (assigned_by) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (priority_override_by) REFERENCES users (id) ON DELETE SET NULL
+  );
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS report_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL,
+    from_status TEXT,
+    to_status TEXT NOT NULL,
+    action TEXT NOT NULL,
+    note TEXT,
+    performed_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    FOREIGN KEY (report_id) REFERENCES waste_reports (id) ON DELETE CASCADE,
+    FOREIGN KEY (performed_by) REFERENCES users (id) ON DELETE RESTRICT
+  );
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS report_assignments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL,
+    collector_id INTEGER NOT NULL,
+    assigned_by INTEGER NOT NULL,
+    reason TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    ended_at TEXT,
+    FOREIGN KEY (report_id) REFERENCES waste_reports (id) ON DELETE CASCADE,
+    FOREIGN KEY (collector_id) REFERENCES users (id) ON DELETE RESTRICT,
+    FOREIGN KEY (assigned_by) REFERENCES users (id) ON DELETE RESTRICT
   );
   `,
   `
@@ -138,6 +197,12 @@ export const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_waste_reports_citizen ON waste_reports (citizen_id);',
   'CREATE INDEX IF NOT EXISTS idx_waste_reports_reporter ON waste_reports (reporter_id);',
   'CREATE INDEX IF NOT EXISTS idx_waste_reports_status ON waste_reports (status);',
+  'CREATE INDEX IF NOT EXISTS idx_waste_reports_verification ON waste_reports (verification_status);',
+  'CREATE INDEX IF NOT EXISTS idx_waste_reports_priority_level ON waste_reports (priority_level);',
+  'CREATE INDEX IF NOT EXISTS idx_waste_reports_assigned_collector ON waste_reports (assigned_collector_id);',
+  'CREATE INDEX IF NOT EXISTS idx_report_status_history_report ON report_status_history (report_id);',
+  'CREATE INDEX IF NOT EXISTS idx_report_assignments_report ON report_assignments (report_id);',
+  'CREATE INDEX IF NOT EXISTS idx_report_assignments_collector_active ON report_assignments (collector_id, is_active);',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_report ON collection_records (report_id);',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_collector ON collection_records (collector_id);',
   'CREATE INDEX IF NOT EXISTS idx_collection_records_facility ON collection_records (facility_id);',
@@ -149,6 +214,8 @@ export const EXPECTED_TABLES = [
   'users',
   'sessions',
   'waste_reports',
+  'report_status_history',
+  'report_assignments',
   'facilities',
   'collection_records',
   'notifications',

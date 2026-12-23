@@ -1,6 +1,7 @@
 import { getDatabase } from '../db/index.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { removeUploadedFileQuietly } from '../middleware/uploadMiddleware.js';
+import { calculatePriority } from '../utils/priorityEngine.js';
 
 export const ALLOWED_CATEGORIES = [
   'Plastic Waste',
@@ -21,6 +22,8 @@ const toReportResponse = (row) => ({
   longitude: row.longitude,
   imagePath: row.image_path,
   status: row.status,
+  verificationStatus: row.verification_status || 'pending',
+  rejectionReason: row.rejection_reason || null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -80,34 +83,56 @@ export const createReport = (req, res, next) => {
 
     const imagePath = `/uploads/reports/${req.file.filename}`;
     const db = getDatabase();
+    const initialPriority = calculatePriority({
+      category,
+      createdAt: new Date().toISOString(),
+      severityLevel: 'unassessed',
+      nearSensitiveLocation: false,
+    });
 
-    const result = db
-      .prepare(
-        `INSERT INTO waste_reports (
-          citizen_id, reporter_id, category, title, description,
-          latitude, longitude, image_path, photo_url, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted')`
-      )
-      .run(
-        req.user.id,
-        req.user.id,
-        category,
-        category,
-        description,
-        latitude,
-        longitude,
-        imagePath,
-        imagePath
-      );
+    const createTx = db.transaction(() => {
+      const result = db
+        .prepare(
+          `INSERT INTO waste_reports (
+            citizen_id, reporter_id, category, title, description,
+            latitude, longitude, image_path, photo_url, status,
+            priority_score, priority_level, priority_factors,
+            severity_level, near_sensitive_location, verification_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, 'unassessed', 0, 'pending')`
+        )
+        .run(
+          req.user.id,
+          req.user.id,
+          category,
+          category,
+          description,
+          latitude,
+          longitude,
+          imagePath,
+          imagePath,
+          initialPriority.score,
+          initialPriority.level,
+          JSON.stringify(initialPriority.factors)
+        );
 
-    const created = db
-      .prepare(
-        `SELECT id, citizen_id, category, description, latitude, longitude,
-                image_path, status, created_at, updated_at
-         FROM waste_reports
-         WHERE id = ?`
-      )
-      .get(result.lastInsertRowid);
+      db.prepare(
+        `INSERT INTO report_status_history (
+          report_id, from_status, to_status, action, note, performed_by
+        ) VALUES (?, NULL, 'submitted', 'submitted', 'Report submitted by citizen.', ?)`
+      ).run(result.lastInsertRowid, req.user.id);
+
+      return db
+        .prepare(
+          `SELECT id, citizen_id, category, description, latitude, longitude,
+                  image_path, status, verification_status, rejection_reason,
+                  created_at, updated_at
+           FROM waste_reports
+           WHERE id = ?`
+        )
+        .get(result.lastInsertRowid);
+    });
+
+    const created = createTx();
 
     res.status(201).json({
       message: 'Waste report submitted successfully.',
@@ -125,7 +150,8 @@ export const getMyReports = (req, res, next) => {
     const rows = db
       .prepare(
         `SELECT id, citizen_id, category, description, latitude, longitude,
-                image_path, status, created_at, updated_at
+                image_path, status, verification_status, rejection_reason,
+                created_at, updated_at
          FROM waste_reports
          WHERE citizen_id = ?
          ORDER BY created_at DESC, id DESC`
@@ -151,7 +177,8 @@ export const getReportById = (req, res, next) => {
     const row = db
       .prepare(
         `SELECT id, citizen_id, category, description, latitude, longitude,
-                image_path, status, created_at, updated_at
+                image_path, status, verification_status, rejection_reason,
+                created_at, updated_at
          FROM waste_reports
          WHERE id = ?`
       )

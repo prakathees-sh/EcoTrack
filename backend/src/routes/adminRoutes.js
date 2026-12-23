@@ -1,0 +1,32 @@
+import { Router } from 'express';
+import {
+  assignReportCollector,
+  getAdminDashboard,
+  getAdminReportById,
+  listAdminReports,
+  listCollectors,
+  overrideReportPriority,
+  rejectReport,
+  startReportReview,
+  updateReportPriority,
+  verifyReport,
+} from '../controllers/adminController.js';
+import { requireAuth, requireRole } from '../middleware/authMiddleware.js';
+
+const router = Router();
+
+// All admin routes require an authenticated admin account
+router.use(requireAuth, requireRole('admin'));
+
+router.get('/dashboard', getAdminDashboard);
+router.get('/collectors', listCollectors);
+router.get('/reports', listAdminReports);
+router.get('/reports/:id', getAdminReportById);
+router.post('/reports/:id/review', startReportReview);
+router.post('/reports/:id/verify', verifyReport);
+router.post('/reports/:id/reject', rejectReport);
+router.patch('/reports/:id/priority', updateReportPriority);
+router.post('/reports/:id/priority/override', overrideReportPriority);
+router.post('/reports/:id/assign', assignReportCollector);
+
+export default router;
