@@ -1,24 +1,26 @@
 /**
- * Configurable rule-based priority scoring engine (0–100).
+ * Configurable rule-based smart priority scoring engine (0–100).
  * Purely deterministic and explainable — no AI or automatic hazard detection.
+ * Factors: waste category, time since submission, admin-confirmed severity,
+ * nearby unresolved reports (cluster density), and sensitive location proximity.
  */
 export const PRIORITY_CONFIG = Object.freeze({
   categoryScores: Object.freeze({
-    'Hazardous Waste': 35,
-    'Electronic Waste': 25,
-    'Construction Waste': 20,
-    'Plastic Waste': 15,
-    'Mixed Waste': 15,
-    'Organic Waste': 12,
-    Other: 10,
+    'Hazardous Waste': 30,
+    'Electronic Waste': 22,
+    'Construction Waste': 18,
+    'Plastic Waste': 14,
+    'Mixed Waste': 14,
+    'Organic Waste': 10,
+    Other: 8,
   }),
-  defaultCategoryScore: 10,
+  defaultCategoryScore: 8,
   ageRules: Object.freeze([
-    { minHours: 168, points: 25, label: 'Open 7+ days' },
-    { minHours: 72, points: 20, label: 'Open 3–7 days' },
-    { minHours: 24, points: 15, label: 'Open 1–3 days' },
-    { minHours: 6, points: 10, label: 'Open 6–24 hours' },
-    { minHours: 0, points: 5, label: 'Submitted within 6 hours' },
+    { minHours: 168, points: 20, label: 'Open 7+ days' },
+    { minHours: 72, points: 16, label: 'Open 3–7 days' },
+    { minHours: 24, points: 12, label: 'Open 1–3 days' },
+    { minHours: 6, points: 8, label: 'Open 6–24 hours' },
+    { minHours: 0, points: 4, label: 'Submitted within 6 hours' },
   ]),
   severityScores: Object.freeze({
     unassessed: { points: 0, label: 'Not yet assessed by admin' },
@@ -27,7 +29,14 @@ export const PRIORITY_CONFIG = Object.freeze({
     high: { points: 20, label: 'High severity confirmed' },
     severe: { points: 25, label: 'Severe hazard confirmed' },
   }),
-  sensitiveLocationPoints: 15,
+  nearbyRadiusKm: 1.0,
+  nearbyRules: Object.freeze([
+    { minCount: 5, points: 15, label: '5+ nearby unresolved reports' },
+    { minCount: 3, points: 10, label: '3–4 nearby unresolved reports' },
+    { minCount: 1, points: 5, label: '1–2 nearby unresolved reports' },
+    { minCount: 0, points: 0, label: 'No nearby unresolved reports' },
+  ]),
+  sensitiveLocationPoints: 10,
   thresholds: Object.freeze({
     lowMax: 29,
     mediumMax: 59,
@@ -37,6 +46,39 @@ export const PRIORITY_CONFIG = Object.freeze({
 
 export const SEVERITY_LEVELS = ['unassessed', 'low', 'moderate', 'high', 'severe'];
 export const PRIORITY_LEVELS = ['low', 'medium', 'high', 'critical'];
+export const UNRESOLVED_STATUSES = new Set(['submitted', 'under_review', 'assigned', 'collected']);
+
+export const haversineKm = (lat1, lon1, lat2, lon2) => {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371; // Earth radius in km
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+export const countNearbyUnresolved = (targetReport, allReports, radiusKm = PRIORITY_CONFIG.nearbyRadiusKm) => {
+  const lat = Number(targetReport.latitude);
+  const lng = Number(targetReport.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Array.isArray(allReports)) {
+    return 0;
+  }
+
+  let count = 0;
+  for (const other of allReports) {
+    if (!other || other.id === targetReport.id) continue;
+    if (!UNRESOLVED_STATUSES.has(other.status)) continue;
+    const oLat = Number(other.latitude);
+    const oLng = Number(other.longitude);
+    if (!Number.isFinite(oLat) || !Number.isFinite(oLng)) continue;
+    if (haversineKm(lat, lng, oLat, oLng) <= radiusKm) {
+      count += 1;
+    }
+  }
+  return count;
+};
 
 export const getPriorityLevelForScore = (score) => {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
@@ -65,6 +107,7 @@ export const calculatePriority = ({
   createdAt,
   severityLevel = 'unassessed',
   nearSensitiveLocation = false,
+  nearbyUnresolvedCount = 0,
   now = new Date(),
 }) => {
   const factors = [];
@@ -106,7 +149,19 @@ export const calculatePriority = ({
     detail: severityRule.label,
   });
 
-  // 4. Admin-confirmed proximity to sensitive location
+  // 4. Nearby unresolved reports (spatial density)
+  const nearby = Math.max(0, Math.floor(Number(nearbyUnresolvedCount) || 0));
+  const nearbyRule =
+    PRIORITY_CONFIG.nearbyRules.find((rule) => nearby >= rule.minCount) ||
+    PRIORITY_CONFIG.nearbyRules[PRIORITY_CONFIG.nearbyRules.length - 1];
+  factors.push({
+    key: 'nearby_reports',
+    label: `Nearby unresolved reports (${PRIORITY_CONFIG.nearbyRadiusKm} km)`,
+    points: nearbyRule.points,
+    detail: nearby === 0 ? nearbyRule.label : `${nearby} unresolved report(s) within ${PRIORITY_CONFIG.nearbyRadiusKm} km`,
+  });
+
+  // 5. Admin-confirmed proximity to sensitive location
   const isSensitive = Boolean(nearSensitiveLocation);
   factors.push({
     key: 'sensitive_location',

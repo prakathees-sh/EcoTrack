@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   assignReportCollector,
+  getAdminAnalytics,
   getAdminDashboard,
   getAdminReportById,
   listAdminReports,
@@ -21,6 +22,7 @@ const router = Router();
 router.use(requireAuth, requireRole('admin'));
 
 router.get('/dashboard', getAdminDashboard);
+router.get('/analytics', getAdminAnalytics);
 router.get('/collectors', listCollectors);
 router.get('/reports', listAdminReports);
 router.get('/reports/:id', getAdminReportById);

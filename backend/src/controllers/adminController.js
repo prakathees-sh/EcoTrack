@@ -1,10 +1,20 @@
 import { getDatabase } from '../db/index.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
+  computeCategoryDistribution,
+  computeCollectorPerformance,
+  computeHotspotClusters,
+  computePriorityDistribution,
+  computeReportingTrends,
+  computeSummaryMetrics,
+  enrichReportWithLivePriority,
+} from '../utils/analytics.js';
+import {
   PRIORITY_CONFIG,
   PRIORITY_LEVELS,
   SEVERITY_LEVELS,
   calculatePriority,
+  countNearbyUnresolved,
   getDefaultScoreForLevel,
   getEffectivePriority,
   getPriorityLevelForScore,
@@ -47,8 +57,10 @@ const ADMIN_REPORT_SELECT = `
   LEFT JOIN users resolver ON resolver.id = r.resolved_by
 `;
 
-const mapAdminReport = (row) => {
-  const priority = getEffectivePriority(row);
+const mapAdminReport = (row, allRows = null) => {
+  const priority = allRows
+    ? enrichReportWithLivePriority(row, allRows)
+    : getEffectivePriority(row);
 
   return {
     id: row.id,
@@ -220,6 +232,9 @@ const fetchFullAdminReport = async (db, reportId) => {
   if (!row) {
     throw new AppError('Report not found.', 404, 'NOT_FOUND');
   }
+  const allRowsForProximity = db
+    .prepare(`SELECT id, status, latitude, longitude FROM waste_reports`)
+    .all();
   const assignmentHistory = fetchAssignmentHistory(db, reportId);
   const activeAssignment = assignmentHistory.find((a) => a.isActive) || null;
   const assignmentQr = activeAssignment?.verificationCode
@@ -231,7 +246,7 @@ const fetchFullAdminReport = async (db, reportId) => {
     : null;
 
   return {
-    ...mapAdminReport(row),
+    ...mapAdminReport(row, allRowsForProximity),
     assignmentQr,
     statusHistory: fetchReportHistory(db, reportId),
     assignmentHistory,
@@ -309,7 +324,7 @@ export const listAdminReports = (req, res, next) => {
     } = req.query;
 
     const allRows = db.prepare(`${ADMIN_REPORT_SELECT} ORDER BY r.created_at DESC, r.id DESC`).all();
-    let reports = allRows.map(mapAdminReport);
+    let reports = allRows.map((row) => mapAdminReport(row, allRows));
 
     const queryText = String(search).trim().toLowerCase();
     if (queryText) {
@@ -371,6 +386,74 @@ export const getAdminReportById = async (req, res, next) => {
     const report = await fetchFullAdminReport(db, reportId);
     res.status(200).json({
       report,
+      priorityConfig: PRIORITY_CONFIG,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAdminAnalytics = (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const trend = req.query.trend === 'weekly' ? 'weekly' : 'daily';
+
+    const rawReports = db
+      .prepare(
+        `SELECT id, category, status, latitude, longitude, severity_level,
+                near_sensitive_location, priority_score, priority_level, priority_factors,
+                priority_override_score, priority_override_level, priority_override_reason,
+                assigned_collector_id, created_at, resolved_at
+         FROM waste_reports
+         ORDER BY created_at DESC, id DESC`
+      )
+      .all();
+
+    const now = new Date();
+    const enrichedById = new Map();
+    const enrichedReports = rawReports.map((row) => {
+      const priority = enrichReportWithLivePriority(row, rawReports, now);
+      const item = { id: row.id, status: row.status, category: row.category, priority };
+      enrichedById.set(row.id, item);
+      return item;
+    });
+
+    const collectors = db
+      .prepare(`SELECT id, full_name, email FROM users WHERE role = 'collector' AND status = 'active' ORDER BY full_name ASC`)
+      .all();
+
+    // Explicitly omit collection_notes, verification_code, and private staff notes
+    const assignments = db
+      .prepare(
+        `SELECT id, report_id, collector_id, collection_started_at, collected_at, is_active
+         FROM report_assignments`
+      )
+      .all();
+
+    const summary = computeSummaryMetrics(rawReports);
+    const categoryDistribution = computeCategoryDistribution(rawReports);
+    const priorityDistribution = computePriorityDistribution(enrichedReports);
+    const trends = computeReportingTrends(rawReports, trend);
+    const hotspots = computeHotspotClusters(rawReports, enrichedById, {
+      radiusKm: PRIORITY_CONFIG.nearbyRadiusKm,
+      minReports: 2,
+    });
+    const collectorPerformance = computeCollectorPerformance(collectors, rawReports, assignments);
+
+    res.status(200).json({
+      summary,
+      categoryDistribution,
+      priorityDistribution,
+      trends: {
+        granularity: trend,
+        points: trends,
+      },
+      hotspots: {
+        radiusKm: PRIORITY_CONFIG.nearbyRadiusKm,
+        minReports: 2,
+        clusters: hotspots,
+      },
+      collectorPerformance,
       priorityConfig: PRIORITY_CONFIG,
     });
   } catch (error) {
@@ -471,11 +554,14 @@ export const verifyReport = async (req, res, next) => {
           ? Boolean(req.body.nearSensitiveLocation)
           : Boolean(existing.near_sensitive_location);
 
+      const allRows = db.prepare('SELECT id, status, latitude, longitude FROM waste_reports').all();
+      const nearbyUnresolvedCount = countNearbyUnresolved(existing, allRows, PRIORITY_CONFIG.nearbyRadiusKm);
       const calculated = calculatePriority({
         category: existing.category,
         createdAt: existing.created_at,
         severityLevel,
         nearSensitiveLocation,
+        nearbyUnresolvedCount,
       });
 
       const nowIso = new Date().toISOString();
@@ -610,11 +696,14 @@ export const updateReportPriority = async (req, res, next) => {
           ? Boolean(req.body.nearSensitiveLocation)
           : Boolean(existing.near_sensitive_location);
 
+      const allRows = db.prepare('SELECT id, status, latitude, longitude FROM waste_reports').all();
+      const nearbyUnresolvedCount = countNearbyUnresolved(existing, allRows, PRIORITY_CONFIG.nearbyRadiusKm);
       const calculated = calculatePriority({
         category: existing.category,
         createdAt: existing.created_at,
         severityLevel,
         nearSensitiveLocation,
+        nearbyUnresolvedCount,
       });
 
       const clearOverride = Boolean(req.body?.clearOverride);
